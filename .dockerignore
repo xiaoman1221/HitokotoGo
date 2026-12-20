@@ -3,6 +3,11 @@
 .github
 data
 .env
-*.md
-Dockerfile
-docker-compose.yml
+.mimosa
+web/node_modules
+web/dist
+hitokotogo
+hitokotogo.exe
+*.db
+*.db-shm
+*.db-wal

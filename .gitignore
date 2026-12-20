@@ -2,3 +2,20 @@
 /data/
 .mimosa/
 .idea/claudeCodeTabState.xml
+.idea/workspace.xml
+
+# Go
+/hitokotogo
+/hitokotogo.exe
+*.test
+coverage.out
+
+# Frontend
+/web/node_modules/
+/web/dist/
+/web/*.tsbuildinfo
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal

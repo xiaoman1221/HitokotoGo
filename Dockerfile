@@ -1,25 +1,35 @@
-FROM golang:1.26 AS builder
+FROM node:24-alpine AS web-builder
 
-ENV GOPROXY=https://goproxy.cn,direct
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
 
-WORKDIR /app
+FROM golang:1.27-alpine AS go-builder
 
-COPY go.mod ./
-COPY go.sum ./
+WORKDIR /src
+COPY go.mod go.sum ./
 RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/hitokotogo ./cmd/hitokotogo
 
-COPY . .
+FROM alpine:3.22
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o hitokotogo .
-
-FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S app \
+    && adduser -S -G app app
 
 WORKDIR /app
+COPY --from=go-builder /out/hitokotogo /app/hitokotogo
+COPY --from=web-builder /src/web/dist /app/web/dist
+COPY .env.exp /app/.env.example
+RUN mkdir -p /app/data && chown -R app:app /app
 
-COPY --from=builder /app/hitokotogo /app/hitokotogo
-COPY --from=builder /app/frontend /app/frontend
-COPY --from=builder /app/.env.exp /app/.env
-
+USER app
+ENV APP_ENV=production WEB_DIR=/app/web/dist DATA_DIR=/app/data
 EXPOSE 8080
+VOLUME ["/app/data"]
 
-CMD ["./hitokotogo"]
+ENTRYPOINT ["/app/hitokotogo"]

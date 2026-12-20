@@ -1,40 +1,24 @@
 services:
   app:
+    build: .
     image: xiaoman1221/hitokotogo:latest
     container_name: hitokotogo-app
-    depends_on:
-      redis:
-        condition: service_healthy
     ports:
       - "8080:8080"
     environment:
-      HOST: "0.0.0.0"
+      APP_ENV: production
+      HOST: 0.0.0.0
       PORT: "8080"
-      REDIS_HOST: "redis"
-      REDIS_PORT: "6379"
-      REDIS_PASSWORD: ""
-      REDIS_DB: "0"
-      SENTENCES_URL: "https://sentences-bundle.hitokoto.cn"
-      REFRESH_INTERVAL: "5000"
-      BACKGROUND_REFRESH: "false"
-      AUTO_UPDATE: "true"
-      BACKGROUND_API: "https://t.alcy.cc/pc"
+      DATABASE_DRIVER: ${DATABASE_DRIVER:-sqlite}
+      DATABASE_DSN: ${DATABASE_DSN:-data/hitokotogo.db?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)}
+      JWT_SECRET: ${JWT_SECRET:?请设置至少 32 字节的 JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-hitokotogo}
+      JWT_TTL: ${JWT_TTL:-24h}
+      SENTENCES_URL: ${SENTENCES_URL:-https://sentences-bundle.hitokoto.cn}
+      DATA_DIR: /app/data
+      WEB_DIR: /app/web/dist
+      AUTO_UPDATE: ${AUTO_UPDATE:-true}
+      UPDATE_INTERVAL: ${UPDATE_INTERVAL:-1h}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    container_name: hitokotogo-redis
-    volumes:
-      - redis-data:/data
-    command: ["redis-server", "--appendonly", "yes"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    restart: unless-stopped
-
-volumes:
-  redis-data:

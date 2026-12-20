@@ -1,222 +1,144 @@
 # HitokotoGo
 
-一个基于 Go 实现的轻量级一言（Hitokoto）服务，提供随机句子 API 与统计页面，支持启动时自动更新句子数据。
-
-## 功能特性
-
-- 纯 Go 标准库实现，无第三方 Web 框架
-- 随机返回一言句子
-- 支持按分类（动画、漫画、游戏、文学等 12 个分类）筛选
-- 统计页面：展示各分类句子数量
-- 启动时自动检查并更新句子数据
-- 支持 Redis 可用性检测，不可用时回退至本地文件缓存
-- 支持 Docker 部署（已配置中国大陆镜像加速）
-
-## 项目结构
-
-```
-HitokotoGo/
-├── entity/               # 数据模型定义
-│   ├── Sentences.go      # 句子结构体
-│   ├── Categories.go     # 分类结构体
-│   └── Version.go        # 版本结构体
-├── libs/                 # 工具库
-│   ├── load.go           # 句子/分类数据加载
-│   ├── store.go          # 内存句子缓存（含分类索引与 uuid 索引）
-│   ├── random.go         # 随机数工具
-│   ├── redis.go          # Redis 连接与按分类缓存
-│   ├── httpget.go        # 带超时的 HTTP 下载
-│   ├── version.go        # 本地/远程版本读取
-│   ├── Sentences.go      # 句子下载更新逻辑
-│   └── autoupdate.go     # 定时自动更新
-├── frontend/             # 前端静态页面
-│   ├── index.html        # 首页（随机展示句子）
-│   └── stats.html        # 统计页面
-├── data/                 # 句子数据缓存（自动生成）
-│   ├── categories.json   # 分类定义
-│   ├── version.json      # 版本信息
-│   └── sentences/        # 各分类句子文件（a.json ~ l.json）
-├── .env                  # 环境变量配置（需自行创建）
-├── .env.exp              # 环境变量模板
-├── go.mod / go.sum       # Go 模块依赖
-├── Dockerfile            # Docker 构建文件（含国内镜像）
-├── docker-compose.yml    # Docker Compose 编排
-└── main.go               # 主程序入口
-```
-
-## 快速开始
-
-### 环境要求
-
-- Go 1.26 或更高版本
-
-### 本地运行
-
-```bash
-# 1. 克隆项目
-git clone https://git.1v.fit/xiaoman1221/HitokotoGo.git
-cd HitokotoGo
-
-# 2. 复制环境变量配置
-cp .env.exp .env
-
-# 3. 运行
-go run .
-```
-
-打开浏览器访问 `http://localhost:8080`
-
-### Docker 部署
-
-```bash
-# 使用 Docker Compose（推荐）
-docker-compose up -d
-
-# 或直接构建
-docker build -t hitokotogo .
-docker run -d -p 8080:8080 -v ./data:/app/data hitokotogo
-```
-
-#### 中国大陆用户特别说明
-
-Dockerfile 已默认配置以下加速：
-
-| 加速项 | 镜像源 |
-|--------|--------|
-| Go 模块下载 | `goproxy.cn` |
-| Alpine 软件源 | `mirrors.ustc.edu.cn` |
-
-Docker 镜像拉取（如 `redis:7-alpine`）需在 Docker daemon 中配置 registry-mirror：
-- 阿里云加速器：登录 `https://cr.console.aliyun.com` 获取专属地址
-- 中科大镜像源：`https://docker.mirrors.ustc.edu.cn`
-
-## API 接口
-
-### 随机获取句子
-
-**接口地址：** `GET /v2`（参数对标官方一言 API：[developer.hitokoto.cn/sentence](https://developer.hitokoto.cn/sentence/)）
-
-**请求参数：**
-- `c` (可选): 句子分类 key，可重复多选（如 `?c=a&c=c`），未传则从全部分类中随机；未知分类不产生候选
-- `min_length` (可选): 句子最小长度（包含），默认 `0`
-- `max_length` (可选): 句子最大长度（包含），默认 `30`
-- `encode` (可选): 返回编码，`json`（默认，其他值回退 json）/ `text` / `js`
-- `callback` (可选): JSONP 回调函数名，返回 `;callback("<json>");`
-- `select` (可选): CSS 选择器，配合 `encode=js` 使用，默认 `.hitokoto`
-- `charset` (可选): 返回编码，`utf-8`（默认）/ `gbk`
-
-**示例：**
-```bash
-# 随机获取一句
-curl http://localhost:8080/v2
-
-# 获取动画分类句子
-curl http://localhost:8080/v2?c=a
-
-# 多分类随机
-curl "http://localhost:8080/v2?c=a&c=c"
-
-# 指定长度区间（闭区间）
-curl "http://localhost:8080/v2?min_length=10&max_length=20"
-
-# 纯文本输出
-curl "http://localhost:8080/v2?encode=text"
-```
-
-**错误响应（HTTP 400）：**
-```json
-{
-  "status": 400,
-  "message": "`max_length` 不能小于 `min_length`！",
-  "data": [],
-  "ts": 1789269080841
-}
-```
-
-**返回示例：**
-```json
-{
-  "id": 1,
-  "uuid": "xxx",
-  "hitokoto": "世界那么大，我想去看看",
-  "type": "a",
-  "from": "网络",
-  "from_who": null,
-  "creator": "匿名",
-  "creator_uid": 0,
-  "reviewer": 0,
-  "commit_from": "web",
-  "created_at": "2020-01-01T00:00:00Z",
-  "length": 13
-}
-```
-
-### 获取统计数据
-
-**接口地址：** `GET /stats/data`
-
-**返回示例：**
-```json
-{
-  "total": 1234,
-  "categories": [
-    { "key": "a", "name": "动画", "desc": "Anime - 动画", "count": 120 },
-    { "key": "b", "name": "漫画", "desc": "Comic - 漫画", "count": 85 }
-  ]
-}
-```
-
-### 统计页面
-
-浏览器访问 `http://localhost:8080/stats` 可查看可视化统计页面。
-
-## 句子分类
-
-| Key | 名称 | 说明 |
-|-----|------|------|
-| `a` | 动画 | Anime |
-| `b` | 漫画 | Comic |
-| `c` | 游戏 | Game |
-| `d` | 文学 | Literature |
-| `e` | 原创 | Original |
-| `f` | 网络 | Internet |
-| `g` | 其他 | Other |
-| `h` | 影视 | Video |
-| `i` | 诗词 | Poem |
-| `j` | 网易云 | NetEase Music |
-| `k` | 哲学 | Philosophy |
-| `l` | 抖机灵 | Funny |
-
-## 环境变量
-
-| 变量名 | 说明 | 示例值 |
-|--------|------|--------|
-| `HOST` | 服务监听地址 | `0.0.0.0` |
-| `PORT` | 服务监听端口 | `8080` |
-| `REDIS_HOST` | Redis 主机地址 | `127.0.0.1` |
-| `REDIS_PORT` | Redis 端口 | `6379` |
-| `REDIS_PASSWORD` | Redis 密码 | `""` |
-| `REDIS_DB` | Redis 数据库编号 | `0` |
-| `SENTENCES_URL` | 句子数据源地址 | `https://sentences-bundle.hitokoto.cn` |
-| `REFRESH_INTERVAL` | 首页自动刷新间隔（毫秒） | `5000` |
-| `BACKGROUND_REFRESH` | 每次刷新是否更换背景图 | `false` |
-| `AUTO_UPDATE` | 是否每小时自动检查句子包更新 | `true` |
-| `BACKGROUND_API` | 背景图 API 地址 | `https://t.alcy.cc/pc` |
+一个现代、轻量的一言服务。公开 API 提供分类、长度、文本/JS/JSONP 与 GBK 输出，账户系统使用 JWT，登录用户可以跨设备收藏句子。
 
 ## 技术栈
 
-- **语言**: Go 1.26
-- **Web 框架**: Go 标准库 `net/http`
-- **依赖管理**: Go Modules
-- **主要依赖**:
-  - `github.com/joho/godotenv` - 环境变量管理
-  - `github.com/redis/go-redis/v9` - Redis 客户端
+- **后端**：Go 1.27、Gin、GORM、JWT（HS256）、bcrypt
+- **数据库**：SQLite（纯 Go 驱动，可无 CGO 交叉编译）、MySQL、PostgreSQL
+- **前端**：React 19、TypeScript、Vite、Tailwind CSS v4、Zustand；首页、统计页与 Swagger 文档页保持原貌，同时保留登录、注册、收藏与退出登录（位于 `web/`）
+- **数据**：一言句子包本地索引，启动时检查更新，可选定时同步
 
-## 许可证
+## 项目结构
 
-本项目遵循MIT协议。
+```text
+HitokotoGo/
+├── cmd/hitokotogo/          # 服务入口、优雅关闭、定时更新
+├── internal/
+│   ├── auth/                # JWT 签发/校验、注册登录服务
+│   ├── config/              # 环境变量与配置校验
+│   ├── database/            # GORM 与 SQLite/MySQL/PostgreSQL 驱动
+│   ├── httpapi/             # Gin 路由、中间件、处理器
+│   ├── metrics/             # 请求计数与负载窗口
+│   ├── model/               # User、Favorite 数据模型
+│   ├── quote/               # 句子索引、筛选和事务化更新
+│   └── repository/          # 用户与收藏的数据访问
+├── web/                     # React 页面；样式与交互按原页面迁移
+├── data/                    # 运行时句子包与本地数据库，已忽略提交
+├── Dockerfile
+└── docker-compose.yml
+```
 
-## 致谢
+## 本地运行
 
-- 句子数据来源于 [hitokoto.cn](https://hitokoto.cn)
-- [![Powered by OrcaRouter](https://img.shields.io/badge/Powered_by-OrcaRouter-2563eb)](https://www.orcarouter.ai/ref/ref_00ee071bfd29fc8bb954)
+环境要求：Go 1.27、Node.js 24。
+
+```bash
+# 1. 构建前端
+cd web
+npm ci
+npm run build
+cd ..
+
+# 2. 准备配置
+cp .env.exp .env
+
+# 3. 启动后端（默认 SQLite，并自动准备句子数据）
+go run ./cmd/hitokotogo
+```
+
+访问 `http://localhost:8080`。原首页的排版、背景图、打字机与自动刷新行为，以及原统计页和文档页风格均保持不变；统计页仅增补请求趋势折线图与分类占比条。运行时配置由 `/api/v1/client-config` 提供给 React。用户管理入口为 `/login`、`/register` 和 `/favorites`，登录后首页会在当前句子旁显示收藏操作。
+
+首次启动会从 `SENTENCES_URL` 下载句子包到 `data/`。数据库文件默认位于 `data/hitokotogo.db`。
+
+## 配置
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `APP_ENV` | `development` | `production` 会启用 Gin 发布模式并强制使用独立 JWT 密钥 |
+| `HOST` / `PORT` | `0.0.0.0` / `8080` | 监听地址 |
+| `DATABASE_DRIVER` | `sqlite` | `sqlite`、`mysql` 或 `postgres` |
+| `DATABASE_DSN` | `data/hitokotogo.db?...` | GORM 对应驱动的连接字符串 |
+| `JWT_SECRET` | 仅开发用默认值 | 至少 32 字节；生产环境必须显式配置 |
+| `JWT_ISSUER` / `JWT_TTL` | `hitokotogo` / `24h` | 签发者与访问令牌有效期 |
+| `SENTENCES_URL` | `https://sentences-bundle.hitokoto.cn` | 句子包地址 |
+| `DATA_DIR` / `WEB_DIR` | `data` / `web/dist` | 运行时数据与前端构建目录 |
+| `AUTO_UPDATE` / `UPDATE_INTERVAL` | `true` / `1h` | 是否定时检查及检查周期 |
+| `REFRESH_INTERVAL` / `BACKGROUND_REFRESH` / `BACKGROUND_API` | `5000` / `false` / `https://t.alcy.cc/pc` | 原有首页的刷新与背景图配置 |
+
+数据库 DSN 示例：
+
+```dotenv
+# MySQL
+DATABASE_DRIVER=mysql
+DATABASE_DSN=user:password@tcp(mysql:3306)/hitokotogo?charset=utf8mb4&parseTime=True&loc=UTC
+
+# PostgreSQL
+DATABASE_DRIVER=postgres
+DATABASE_DSN=host=postgres user=hitokotogo password=secret dbname=hitokotogo port=5432 sslmode=disable TimeZone=UTC
+```
+
+服务启动时通过 GORM `AutoMigrate` 创建并更新 `users`、`favorites` 表。
+
+## API
+
+可直接访问 `/docs` 查看 Swagger 接口文档，规范位于 `/openapi.yaml`。Swagger UI 资源随前端本地打包，不依赖运行时 CDN；规范覆盖句子、统计、运行时配置、JWT 账户与收藏接口。
+
+```bash
+# 随机一句（默认长度 0～30）
+curl "http://localhost:8080/v2"
+
+# 多分类 + 长度闭区间
+curl "http://localhost:8080/v2?c=a&c=d&min_length=10&max_length=40"
+
+# 纯文本 / GBK / JS / JSONP
+curl "http://localhost:8080/v2?encode=text&charset=gbk"
+curl "http://localhost:8080/v2?encode=js&select=.hitokoto"
+curl "http://localhost:8080/v2?callback=demo.cb"
+```
+
+`/v2` 与 `/api/v1/quote` 行为一致。错误响应在 `/v2` 保持官方一言的 `status/message/data/ts` 结构。
+
+账户与收藏接口：
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| `POST` | `/api/v1/auth/register` | 否 | 注册并返回 JWT |
+| `POST` | `/api/v1/auth/login` | 否 | 登录并返回 JWT |
+| `GET` | `/api/v1/auth/me` | Bearer | 当前用户 |
+| `GET` | `/api/v1/favorites` | Bearer | 收藏列表 |
+| `POST` | `/api/v1/favorites` | Bearer | 收藏句子，重复请求幂等 |
+| `DELETE` | `/api/v1/favorites/:uuid` | Bearer | 取消收藏 |
+
+其他公开接口：`GET /api/v1/categories`、`GET /api/v1/sentences/:uuid`、`GET /api/v1/stats`、`GET /healthz`。
+
+## 验证
+
+```bash
+go vet ./...
+go test ./...
+go build ./cmd/hitokotogo
+
+cd web
+npm run typecheck
+npm run build
+```
+
+测试覆盖 JWT 签发/过期/篡改、句子筛选、更新包路径校验与版本保护、SQLite 自动迁移、注册登录、鉴权、幂等收藏以及文本/GBK/JS/JSONP 输出。
+
+## Docker
+
+```bash
+export JWT_SECRET="$(openssl rand -base64 48)"
+docker compose up --build -d
+```
+
+镜像使用 Node 24 构建 React 前端、Go 1.27 静态编译后端，最终以非 root 用户运行。默认 SQLite 数据挂载在 `./data`；接入外部 MySQL/PostgreSQL 时覆盖 `DATABASE_DRIVER` 与 `DATABASE_DSN` 即可。
+
+## 句子包更新安全
+
+更新时先下载到 `data/.bundle-*` 暂存目录并校验版本、分类 key、句子 JSON 数组与路径范围，全部通过后才替换本地文件，版本文件最后提交。失败时保留现有可加载的数据，损坏的本地句子文件会在启动时强制重新下载修复。
+
+## License
+
+MIT

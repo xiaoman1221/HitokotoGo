@@ -1,0 +1,434 @@
+openapi: 3.0.3
+info:
+  title: HitokotoGo API
+  version: 2.1.0
+  description: |
+    现代一言服务 API。
+
+    公开接口支持随机句子、分类与长度筛选、纯文本 / JS / JSONP、GBK 输出、统计指标；
+    用户接口使用 JWT（Bearer Token）认证，提供账户信息与云端句子收藏。
+  contact:
+    name: HitokotoGo
+    url: https://github.com/xiaoman1221/HitokotoGo
+servers:
+  - url: /
+    description: 当前服务
+tags:
+  - name: Quotes
+    description: 公开句子接口
+  - name: Account
+    description: 注册、登录与当前用户
+  - name: Favorites
+    description: 需要 JWT 的个人收藏
+  - name: System
+    description: 运行统计与客户端配置
+paths:
+  /v2:
+    get:
+      tags: [Quotes]
+      summary: 随机获取一句
+      description: 官方一言兼容入口，与 `/api/v1/quote` 行为一致。
+      parameters:
+        - $ref: '#/components/parameters/Categories'
+        - $ref: '#/components/parameters/MinLength'
+        - $ref: '#/components/parameters/MaxLength'
+        - $ref: '#/components/parameters/Encode'
+        - $ref: '#/components/parameters/Callback'
+        - $ref: '#/components/parameters/Select'
+        - $ref: '#/components/parameters/Charset'
+      responses:
+        '200': { $ref: '#/components/responses/QuoteSuccess' }
+        '400': { $ref: '#/components/responses/OfficialError' }
+  /api/v1/quote:
+    get:
+      tags: [Quotes]
+      summary: 随机获取一句
+      parameters:
+        - $ref: '#/components/parameters/Categories'
+        - $ref: '#/components/parameters/MinLength'
+        - $ref: '#/components/parameters/MaxLength'
+        - $ref: '#/components/parameters/Encode'
+        - $ref: '#/components/parameters/Callback'
+        - $ref: '#/components/parameters/Select'
+        - $ref: '#/components/parameters/Charset'
+      responses:
+        '200': { $ref: '#/components/responses/QuoteSuccess' }
+        '400': { $ref: '#/components/responses/OfficialError' }
+  /api/v1/categories:
+    get:
+      tags: [Quotes]
+      summary: 获取句子分类
+      responses:
+        '200':
+          description: 分类列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+  /api/v1/sentences/{uuid}:
+    get:
+      tags: [Quotes]
+      summary: 按 UUID 获取句子
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          description: 句子 UUID
+          schema: { type: string }
+      responses:
+        '200':
+          description: 句子详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Sentence' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/register:
+    post:
+      tags: [Account]
+      summary: 注册账户并签发 JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/SessionSuccess' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/login:
+    post:
+      tags: [Account]
+      summary: 登录并签发 JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/SessionSuccess' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/me:
+    get:
+      tags: [Account]
+      security:
+        - bearerAuth: []
+      summary: 获取当前用户
+      responses:
+        '200':
+          description: 当前登录用户
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/favorites:
+    get:
+      tags: [Favorites]
+      security:
+        - bearerAuth: []
+      summary: 获取个人收藏
+      responses:
+        '200':
+          description: 当前用户的收藏列表，按收藏时间倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FavoriteItem' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Favorites]
+      security:
+        - bearerAuth: []
+      summary: 收藏一句
+      description: 重复收藏同一 UUID 保持幂等，不会创建重复记录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uuid]
+              properties:
+                uuid: { type: string, maxLength: 64 }
+      responses:
+        '200': { $ref: '#/components/responses/FavoriteSuccess' }
+        '201': { $ref: '#/components/responses/FavoriteSuccess' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/favorites/{uuid}:
+    delete:
+      tags: [Favorites]
+      security:
+        - bearerAuth: []
+      summary: 取消收藏
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: 已取消收藏 }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/stats:
+    get:
+      tags: [System]
+      summary: 获取服务与句子库统计
+      responses:
+        '200':
+          description: 实时统计数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stats' }
+  /api/v1/client-config:
+    get:
+      tags: [System]
+      summary: 获取前端运行时配置
+      description: 首页根据该配置初始化自动刷新、背景图及 UUID 定向展示。
+      parameters:
+        - in: query
+          name: uuid
+          schema: { type: string }
+          description: 指定句子 UUID；提供后不自动刷新
+      responses:
+        '200':
+          description: 前端运行时配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuntimeConfig' }
+  /healthz:
+    get:
+      tags: [System]
+      summary: 健康检查
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Categories:
+      in: query
+      name: c
+      description: 分类 key，可重复传入（如 `?c=a&c=d`）；省略或 `all` 表示全部分类，未知分类被忽略
+      schema:
+        type: array
+        items: { type: string }
+      style: form
+      explode: true
+    MinLength:
+      in: query
+      name: min_length
+      description: 句子最小长度（包含），非法值回退默认值，负数按 0 处理
+      schema: { type: integer, minimum: 0, default: 0 }
+    MaxLength:
+      in: query
+      name: max_length
+      description: 句子最大长度（包含），非法值回退默认值，负数按 0 处理
+      schema: { type: integer, minimum: 0, default: 30 }
+    Encode:
+      in: query
+      name: encode
+      description: 响应编码；`json`（默认，其他值回退 json）、`text` 或 `js`
+      schema: { type: string, enum: [json, text, js], default: json }
+    Callback:
+      in: query
+      name: callback
+      description: 合法 JavaScript 标识符或点分标识符，设置后输出 JSONP
+      schema: { type: string }
+    Select:
+      in: query
+      name: select
+      description: CSS 选择器，配合 `encode=js` 使用
+      schema: { type: string, default: .hitokoto }
+    Charset:
+      in: query
+      name: charset
+      description: 响应字符集；无法使用 GBK 表示时回退 UTF-8
+      schema: { type: string, enum: [utf-8, gbk], default: utf-8 }
+  responses:
+    QuoteSuccess:
+      description: 随机句子或编码后的文本
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Sentence' }
+        text/plain:
+          schema: { type: string }
+        application/javascript:
+          schema: { type: string }
+    SessionSuccess:
+      description: 登录态
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Session' }
+    FavoriteSuccess:
+      description: 收藏操作结果
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  uuid: { type: string }
+                  created: { type: boolean }
+    Error:
+      description: 标准错误响应
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    OfficialError:
+      description: 一言兼容入口错误响应
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/OfficialError' }
+  schemas:
+    Sentence:
+      type: object
+      required: [id, uuid, hitokoto, type, from, creator, creator_uid, reviewer, commit_from, created_at, length]
+      properties:
+        id: { type: integer }
+        uuid: { type: string }
+        hitokoto: { type: string }
+        type: { type: string }
+        from: { type: string }
+        from_who: { type: string, nullable: true }
+        creator: { type: string }
+        creator_uid: { type: integer }
+        reviewer: { type: integer }
+        commit_from: { type: string }
+        created_at: { type: string }
+        length: { type: integer }
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        desc: { type: string }
+        key: { type: string }
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+          pattern: '^[A-Za-z0-9_]+$'
+          description: 服务端会统一转换为小写
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 72 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        email: { type: string, format: email }
+        created_at: { type: string, format: date-time }
+    Session:
+      type: object
+      properties:
+        token: { type: string, description: JWT Bearer Token }
+        expires_at: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/User' }
+    FavoriteItem:
+      type: object
+      properties:
+        uuid: { type: string }
+        created_at: { type: string, format: date-time }
+        sentence:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Sentence'
+          description: 句子从当前句子包移除时可能为 null
+    CategoryStat:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        desc: { type: string }
+        count: { type: integer }
+    TrendPoint:
+      type: object
+      properties:
+        timestamp: { type: integer, description: 自然分钟起点的 Unix 秒 }
+        requests: { type: integer, description: 该分钟请求数 }
+    Stats:
+      type: object
+      properties:
+        total: { type: integer, description: 句子总数 }
+        bundle_version: { type: string }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/CategoryStat' }
+        user_count: { type: integer }
+        favorite_count: { type: integer }
+        total_queries: { type: integer, description: 服务启动以来随机接口累计请求数 }
+        active_requests: { type: integer }
+        load_1: { type: number, description: 最近 1 分钟每分钟请求均值 }
+        load_5: { type: number, description: 最近 5 分钟每分钟请求均值 }
+        load_15: { type: number, description: 最近 15 分钟每分钟请求均值 }
+        memory_mb: { type: number }
+        goroutines: { type: integer }
+        uptime_seconds: { type: integer }
+        request_series:
+          type: array
+          description: 最近 15 个自然分钟的请求趋势
+          items: { $ref: '#/components/schemas/TrendPoint' }
+    RuntimeConfig:
+      type: object
+      properties:
+        refresh_interval: { type: integer, description: 毫秒 }
+        background_refresh: { type: boolean }
+        background_api: { type: string, format: uri }
+        no_refresh: { type: boolean }
+        initial_sentence:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Sentence'
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: validation_error }
+            message: { type: string }
+    OfficialError:
+      type: object
+      properties:
+        status: { type: integer }
+        message: { type: string }
+        data: { type: array, items: {}, example: [] }
+        ts: { type: integer, description: 毫秒时间戳 }
