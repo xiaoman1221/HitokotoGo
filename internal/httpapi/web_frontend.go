@@ -1,11 +1,9 @@
 package httpapi
 
 import (
-	"fmt"
+	"io/fs"
 	"net/http"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
 	"HitokotoGo/internal/quote"
@@ -36,7 +34,7 @@ func (s *Server) clientConfig(c *gin.Context) {
 	})
 }
 
-// frontend 托管 Vite 构建产物，并为首页、统计和文档路由提供 SPA 回退。
+// frontend 从内嵌文件系统托管 Vite 构建产物，并为首页、统计和文档路由提供 SPA 回退。
 func (s *Server) frontend(c *gin.Context) {
 	requestPath := c.Request.URL.Path
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
@@ -47,37 +45,27 @@ func (s *Server) frontend(c *gin.Context) {
 		notFound(c)
 		return
 	}
-	webRoot, err := filepath.Abs(s.cfg.WebDir)
-	if err != nil {
-		notFound(c)
-		return
-	}
 	cleanURL := strings.TrimPrefix(path.Clean("/"+requestPath), "/")
 	if cleanURL != "." && cleanURL != "" {
-		if strings.Contains(cleanURL, "\\") || strings.Contains(cleanURL, ":") {
+		if strings.Contains(cleanURL, "\\") || strings.Contains(cleanURL, ":") || strings.HasPrefix(cleanURL, ".") || strings.Contains(cleanURL, "/.") {
 			notFound(c)
 			return
 		}
-		candidate := filepath.Join(webRoot, filepath.FromSlash(cleanURL))
-		if relative, relErr := filepath.Rel(webRoot, candidate); relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			notFound(c)
-			return
-		}
-		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+		if info, statErr := fs.Stat(s.assets, cleanURL); statErr == nil && !info.IsDir() {
 			if strings.HasPrefix(requestPath, "/assets/") {
 				c.Header("Cache-Control", "public, max-age=31536000, immutable")
 			} else {
 				c.Header("Cache-Control", "no-cache")
 			}
-			c.File(candidate)
+			c.FileFromFS(cleanURL, http.FS(s.assets))
 			return
 		}
 	}
-	index := filepath.Join(webRoot, "index.html")
-	if _, err := os.Stat(index); err != nil {
-		c.String(http.StatusNotFound, fmt.Sprintf("前端尚未构建，请运行 cd web && npm run build（查找目录：%s）", webRoot))
+	index, err := fs.ReadFile(s.assets, "index.html")
+	if err != nil {
+		c.String(http.StatusNotFound, "前端尚未构建，请运行 cd web && npm run build 后重新编译后端")
 		return
 	}
 	c.Header("Cache-Control", "no-cache")
-	c.File(index)
+	c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 }

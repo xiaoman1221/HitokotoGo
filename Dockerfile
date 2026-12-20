@@ -13,6 +13,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY web/embed.go ./web/embed.go
+COPY --from=web-builder /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/hitokotogo ./cmd/hitokotogo
 
 FROM alpine:3.22
@@ -23,12 +25,11 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 WORKDIR /app
 COPY --from=go-builder /out/hitokotogo /app/hitokotogo
-COPY --from=web-builder /src/web/dist /app/web/dist
 COPY .env.exp /app/.env.example
 RUN mkdir -p /app/data && chown -R app:app /app
 
 USER app
-ENV APP_ENV=production WEB_DIR=/app/web/dist DATA_DIR=/app/data
+ENV APP_ENV=production DATA_DIR=/app/data
 EXPOSE 8080
 VOLUME ["/app/data"]
 

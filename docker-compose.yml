@@ -16,7 +16,6 @@ services:
       JWT_TTL: ${JWT_TTL:-24h}
       SENTENCES_URL: ${SENTENCES_URL:-https://sentences-bundle.hitokoto.cn}
       DATA_DIR: /app/data
-      WEB_DIR: /app/web/dist
       AUTO_UPDATE: ${AUTO_UPDATE:-true}
       UPDATE_INTERVAL: ${UPDATE_INTERVAL:-1h}
     volumes:

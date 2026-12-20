@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"io/fs"
 	"net/http"
 
 	"HitokotoGo/internal/auth"
@@ -19,10 +20,11 @@ type Server struct {
 	auth    *auth.Service
 	tokens  *auth.Tokens
 	metrics *metrics.Collector
+	assets  fs.FS
 }
 
-func New(cfg config.Config, quotes *quote.Store, users *repository.Users, authService *auth.Service, tokens *auth.Tokens, collector *metrics.Collector) *Server {
-	return &Server{cfg: cfg, quotes: quotes, users: users, auth: authService, tokens: tokens, metrics: collector}
+func New(cfg config.Config, quotes *quote.Store, users *repository.Users, authService *auth.Service, tokens *auth.Tokens, collector *metrics.Collector, assets fs.FS) *Server {
+	return &Server{cfg: cfg, quotes: quotes, users: users, auth: authService, tokens: tokens, metrics: collector, assets: assets}
 }
 
 func (s *Server) Router() *gin.Engine {

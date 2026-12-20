@@ -48,7 +48,7 @@ func testRouter(t *testing.T) *gin.Engine {
 		t.Fatal(err)
 	}
 	cfg := config.Config{
-		Environment: "test", WebDir: filepath.Join(root, "frontend"),
+		Environment:   "test",
 		RefreshMillis: 5000, BackgroundAPI: "https://bg.test", BackgroundRefresh: true,
 		Database: config.Database{Driver: "sqlite", DSN: filepath.Join(root, "test.db")},
 		JWT:      config.JWT{Secret: []byte("0123456789abcdef0123456789abcdef"), Issuer: "test", TTL: time.Hour},
@@ -61,7 +61,7 @@ func testRouter(t *testing.T) *gin.Engine {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	users := repository.NewUsers(db)
 	tokens := auth.NewTokens(cfg.JWT)
-	server := New(cfg, quotes, users, auth.NewService(users, tokens), tokens, metrics.New())
+	server := New(cfg, quotes, users, auth.NewService(users, tokens), tokens, metrics.New(), os.DirFS(filepath.Join(root, "frontend")))
 	return server.Router()
 }
 

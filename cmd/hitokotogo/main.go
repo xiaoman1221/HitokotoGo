@@ -18,6 +18,7 @@ import (
 	"HitokotoGo/internal/metrics"
 	"HitokotoGo/internal/quote"
 	"HitokotoGo/internal/repository"
+	webui "HitokotoGo/web"
 )
 
 func main() {
@@ -73,7 +74,7 @@ func run() error {
 	tokens := auth.NewTokens(cfg.JWT)
 	authService := auth.NewService(users, tokens)
 	collector := metrics.New()
-	api := httpapi.New(cfg, quotes, users, authService, tokens, collector)
+	api := httpapi.New(cfg, quotes, users, authService, tokens, collector, webui.Dist())
 
 	if cfg.AutoUpdate {
 		ctx, cancel := context.WithCancel(context.Background())

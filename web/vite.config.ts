@@ -15,6 +15,8 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    // Keep the tracked .gitkeep so Go can compile before the first frontend build.
+    emptyOutDir: false,
     sourcemap: false,
   },
 });

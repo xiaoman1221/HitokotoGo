@@ -12,7 +12,8 @@ coverage.out
 
 # Frontend
 /web/node_modules/
-/web/dist/
+/web/dist/*
+!/web/dist/.gitkeep
 /web/*.tsbuildinfo
 
 # Local databases

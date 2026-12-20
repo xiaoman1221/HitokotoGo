@@ -18,7 +18,6 @@ type Config struct {
 	Environment       string
 	Host              string
 	Port              string
-	WebDir            string
 	DataDir           string
 	AutoUpdate        bool
 	UpdateEvery       time.Duration
@@ -48,7 +47,6 @@ func Load() (Config, error) {
 		Environment:   value("APP_ENV", "development"),
 		Host:          value("HOST", "0.0.0.0"),
 		Port:          value("PORT", "8080"),
-		WebDir:        value("WEB_DIR", "web/dist"),
 		DataDir:       value("DATA_DIR", "data"),
 		SentencesURL:  strings.TrimRight(value("SENTENCES_URL", "https://sentences-bundle.hitokoto.cn"), "/"),
 		BackgroundAPI: value("BACKGROUND_API", "https://t.alcy.cc/pc"),

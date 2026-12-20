@@ -23,7 +23,7 @@ HitokotoGo/
 │   ├── model/               # User、Favorite 数据模型
 │   ├── quote/               # 句子索引、筛选和事务化更新
 │   └── repository/          # 用户与收藏的数据访问
-├── web/                     # React 页面；样式与交互按原页面迁移
+├── web/                     # React 页面；构建产物通过 //go:embed 写入二进制
 ├── data/                    # 运行时句子包与本地数据库，已忽略提交
 ├── Dockerfile
 └── docker-compose.yml
@@ -51,6 +51,8 @@ go run ./cmd/hitokotogo
 
 首次启动会从 `SENTENCES_URL` 下载句子包到 `data/`。数据库文件默认位于 `data/hitokotogo.db`。
 
+生产构建会通过 `web/embed.go` 中的 `//go:embed all:dist` 将前端写入可执行文件。部署时只需分发二进制、配置文件和可选的 `data/`，无需另行携带静态页面目录。
+
 ## 配置
 
 | 变量 | 默认值 | 说明 |
@@ -62,7 +64,7 @@ go run ./cmd/hitokotogo
 | `JWT_SECRET` | 仅开发用默认值 | 至少 32 字节；生产环境必须显式配置 |
 | `JWT_ISSUER` / `JWT_TTL` | `hitokotogo` / `24h` | 签发者与访问令牌有效期 |
 | `SENTENCES_URL` | `https://sentences-bundle.hitokoto.cn` | 句子包地址 |
-| `DATA_DIR` / `WEB_DIR` | `data` / `web/dist` | 运行时数据与前端构建目录 |
+| `DATA_DIR` | `data` | 运行时句子包与数据库目录 |
 | `AUTO_UPDATE` / `UPDATE_INTERVAL` | `true` / `1h` | 是否定时检查及检查周期 |
 | `REFRESH_INTERVAL` / `BACKGROUND_REFRESH` / `BACKGROUND_API` | `5000` / `false` / `https://t.alcy.cc/pc` | 原有首页的刷新与背景图配置 |
 
@@ -133,7 +135,9 @@ export JWT_SECRET="$(openssl rand -base64 48)"
 docker compose up --build -d
 ```
 
-镜像使用 Node 24 构建 React 前端、Go 1.27 静态编译后端，最终以非 root 用户运行。默认 SQLite 数据挂载在 `./data`；接入外部 MySQL/PostgreSQL 时覆盖 `DATABASE_DRIVER` 与 `DATABASE_DSN` 即可。
+镜像使用 Node 24 构建 React 前端、Go 1.27 将前端内嵌进静态后端，最终镜像只保留可执行文件和系统运行依赖，并以非 root 用户运行。默认 SQLite 数据挂载在 `./data`；接入外部 MySQL/PostgreSQL 时覆盖 `DATABASE_DRIVER` 与 `DATABASE_DSN` 即可。
+
+GitHub Actions 生成的发布包同样只包含 `hitokotogo` / `hitokotogo.exe` 与 `.env.exp`，不再附带独立的 `web/dist` 或 `frontend` 目录。
 
 ## 句子包更新安全
 
