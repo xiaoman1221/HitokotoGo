@@ -86,8 +86,19 @@ jobs:
         run: |
           SUFFIX=""
           if [ "${{ matrix.goos }}" = "windows" ]; then SUFFIX=".exe"; fi
+          # 前端由 web/embed.go 通过 go:embed 打入二进制，发布包不再单独携带 web 目录。
+          # 编译前确认前端产物已生成，编译后确认二进制内确实包含前端入口，缺一则终止发布。
+          ENTRY_ASSET=$(grep -o 'assets/index-[^"]*\.js' web/dist/index.html 2>/dev/null | head -1 || true)
+          if [ -z "$ENTRY_ASSET" ]; then
+            echo "::error::未找到前端构建产物 web/dist/index.html 及其入口脚本，无法通过 go:embed 打入二进制"
+            exit 1
+          fi
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
             go build -trimpath -ldflags="-s -w" -o "hitokotogo${SUFFIX}" ./cmd/hitokotogo
+          if ! grep -aq "$ENTRY_ASSET" "hitokotogo${SUFFIX}"; then
+            echo "::error::二进制中未找到内嵌的前端入口（$ENTRY_ASSET），go:embed 未生效"
+            exit 1
+          fi
           DIR="hitokotogo-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}"
           mkdir -p "$DIR"
           cp "hitokotogo${SUFFIX}" "$DIR/"
