@@ -162,6 +162,59 @@ func (s *Store) SelectRandom(categories []string, minLength, maxLength int) (Sen
 	return Sentence{}, false
 }
 
+// SelectFrom picks a random sentence from the given UUID list (for example a
+// user's favorites) that matches the category and length constraints. It
+// returns false when no candidate matches, letting the caller fall back to the
+// global pool.
+func (s *Store) SelectFrom(uuids []string, categories []string, minLength, maxLength int) (Sentence, bool) {
+	if len(uuids) == 0 {
+		return Sentence{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	anyCategory := len(categories) == 0
+	requested := make(map[string]struct{}, len(categories))
+	if !anyCategory {
+		for _, key := range categories {
+			if key == "" || key == "all" {
+				anyCategory = true
+				break
+			}
+			requested[key] = struct{}{}
+		}
+	}
+
+	seen := make(map[string]struct{}, len(uuids))
+	candidates := make([]Sentence, 0, len(uuids))
+	for _, uuid := range uuids {
+		if uuid == "" {
+			continue
+		}
+		if _, duplicate := seen[uuid]; duplicate {
+			continue
+		}
+		seen[uuid] = struct{}{}
+		sentence, ok := s.sentenceIndex[uuid]
+		if !ok {
+			continue
+		}
+		if sentence.Length < minLength || sentence.Length > maxLength {
+			continue
+		}
+		if !anyCategory {
+			if _, ok := requested[sentence.Type]; !ok {
+				continue
+			}
+		}
+		candidates = append(candidates, sentence)
+	}
+	if len(candidates) == 0 {
+		return Sentence{}, false
+	}
+	return candidates[rand.IntN(len(candidates))], true
+}
+
 func (s *Store) pickRange(key string, minLength, maxLength int) (Sentence, bool) {
 	lo, hi := s.lengthRange(key, minLength, maxLength)
 	if hi <= lo {

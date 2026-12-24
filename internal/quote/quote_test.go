@@ -48,6 +48,35 @@ func TestStoreSelectRandomHonorsCategoryAndLength(t *testing.T) {
 	}
 }
 
+func TestStoreSelectFromFavoritesHonorsFilters(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "version.json"), `{"bundle_version":"1","updated_at":1,"categories":{"path":"categories.json"},"sentences":[{"path":"sentences/a.json"},{"path":"sentences/c.json"}]}`)
+	writeFixture(t, filepath.Join(root, "categories.json"), `[{"id":1,"name":"动画","key":"a"},{"id":2,"name":"游戏","key":"c"}]`)
+	writeFixture(t, filepath.Join(root, "sentences", "a.json"), `[{"id":1,"uuid":"a4","hitokoto":"四字短句","type":"a","length":4},{"id":2,"uuid":"a8","hitokoto":"这是八个字的句子","type":"a","length":8}]`)
+	writeFixture(t, filepath.Join(root, "sentences", "c.json"), `[{"id":3,"uuid":"c5","hitokoto":"五字游戏句","type":"c","length":5}]`)
+
+	store := NewStore(root)
+	if err := store.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	// Only favorited UUIDs are considered, matching category and length.
+	for range 20 {
+		sentence, ok := store.SelectFrom([]string{"a4", "c5", "missing"}, nil, 0, 30)
+		if !ok || (sentence.UUID != "a4" && sentence.UUID != "c5") {
+			t.Fatalf("favorites selection = %q, %v", sentence.UUID, ok)
+		}
+		if sentence, ok := store.SelectFrom([]string{"a4", "c5"}, []string{"c"}, 5, 5); !ok || sentence.UUID != "c5" {
+			t.Fatalf("category/length filtered favorite = %q, %v", sentence.UUID, ok)
+		}
+		if _, ok := store.SelectFrom([]string{"a4", "c5"}, []string{"a"}, 5, 6); ok {
+			t.Fatal("no favorite should match a/5..6")
+		}
+		if _, ok := store.SelectFrom(nil, nil, 0, 100); ok {
+			t.Fatal("empty favorites should not match")
+		}
+	}
+}
+
 func TestUpdaterRejectsTraversalWithoutReplacingBundle(t *testing.T) {
 	var mu sync.Mutex
 	version := `{"bundle_version":"1","updated_at":1,"categories":{"path":"categories.json"},"sentences":[{"path":"sentences/a.json"}]}`

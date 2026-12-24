@@ -42,6 +42,38 @@ func (r *Users) ByID(ctx context.Context, id uint) (*model.User, error) {
 	return &user, nil
 }
 
+func (r *Users) CountUsers(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.User{}).Count(&count).Error
+	return count, err
+}
+
+func (r *Users) List(ctx context.Context) ([]model.User, error) {
+	var users []model.User
+	err := r.db.WithContext(ctx).Order("id ASC").Find(&users).Error
+	return users, err
+}
+
+// CreateFirstUser atomically creates a user only when the users table is empty.
+func (r *Users) CreateFirstUser(ctx context.Context, user *model.User) (bool, error) {
+	created := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&model.User{}).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return nil
+		}
+		if err := tx.Create(user).Error; err != nil {
+			return err
+		}
+		created = true
+		return nil
+	})
+	return created, err
+}
+
 func (r *Users) AddFavorite(ctx context.Context, userID uint, uuid string) (bool, error) {
 	favorite := model.Favorite{UserID: userID, SentenceUUID: uuid}
 	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&favorite)
@@ -57,6 +89,14 @@ func (r *Users) Favorites(ctx context.Context, userID uint) ([]model.Favorite, e
 	var favorites []model.Favorite
 	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Order("created_at DESC").Find(&favorites).Error
 	return favorites, err
+}
+
+func (r *Users) FavoriteUUIDs(ctx context.Context, userID uint) ([]string, error) {
+	var uuids []string
+	err := r.db.WithContext(ctx).Model(&model.Favorite{}).
+		Where("user_id = ?", userID).Order("created_at DESC").
+		Pluck("sentence_uuid", &uuids).Error
+	return uuids, err
 }
 
 func (r *Users) FavoriteCount(ctx context.Context, userID uint) (int64, error) {

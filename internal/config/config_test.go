@@ -21,6 +21,23 @@ func TestLoadRejectsPlaceholderSecretInProduction(t *testing.T) {
 	}
 }
 
+func TestLoadDefaultsForSiteAndOAuth(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("JWT_SECRET", "development-secret-0123456789abcdef")
+	t.Setenv("DATABASE_DRIVER", "sqlite")
+	t.Setenv("DATABASE_DSN", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SiteName != "HitokotoGo" || !cfg.AllowRegistration || cfg.APIKeyRequired {
+		t.Fatalf("unexpected site defaults: %+v", cfg)
+	}
+	if !cfg.OAuth.Enabled || cfg.OAuth.BaseURL != "https://o.1v.fit" || cfg.OAuth.AppID != "" || cfg.OAuth.AppKey != "" {
+		t.Fatalf("unexpected oauth defaults: %+v", cfg.OAuth)
+	}
+}
+
 func TestLoadRejectsInvalidIntervals(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("JWT_SECRET", "development-secret-0123456789abcdef")

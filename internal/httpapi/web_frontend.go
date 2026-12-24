@@ -12,6 +12,7 @@ import (
 )
 
 type runtimeConfigResponse struct {
+	SiteName          string          `json:"site_name"`
 	RefreshInterval   int             `json:"refresh_interval"`
 	BackgroundRefresh bool            `json:"background_refresh"`
 	BackgroundAPI     string          `json:"background_api"`
@@ -28,9 +29,25 @@ func (s *Server) clientConfig(c *gin.Context) {
 			initial = &copy
 		}
 	}
+	refreshMillis := s.cfg.RefreshMillis
+	backgroundRefresh := s.cfg.BackgroundRefresh
+	backgroundAPI := s.cfg.BackgroundAPI
+	siteName := s.cfg.SiteName
+	if s.settings != nil {
+		if value := s.settings.Int("home.refresh_interval"); value > 0 {
+			refreshMillis = value
+		}
+		backgroundRefresh = s.settings.Bool("home.background_refresh")
+		if value := s.settings.String("home.background_api"); value != "" {
+			backgroundAPI = value
+		}
+		if value := s.settings.String("site.name"); value != "" {
+			siteName = value
+		}
+	}
 	c.JSON(http.StatusOK, runtimeConfigResponse{
-		RefreshInterval: s.cfg.RefreshMillis, BackgroundRefresh: s.cfg.BackgroundRefresh,
-		BackgroundAPI: s.cfg.BackgroundAPI, NoRefresh: uuid != "", InitialSentence: initial,
+		SiteName: siteName, RefreshInterval: refreshMillis, BackgroundRefresh: backgroundRefresh,
+		BackgroundAPI: backgroundAPI, NoRefresh: uuid != "", InitialSentence: initial,
 	})
 }
 

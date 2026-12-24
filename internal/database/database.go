@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -15,6 +16,27 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
+
+// ensureSuperAdmin promotes the earliest existing account when an upgraded
+// database has users but no super administrator yet.
+func ensureSuperAdmin(db *gorm.DB) error {
+	var admins int64
+	if err := db.Model(&model.User{}).Where("role = ?", model.RoleSuperAdmin).Count(&admins).Error; err != nil {
+		return err
+	}
+	if admins > 0 {
+		return nil
+	}
+	var first model.User
+	err := db.Order("id ASC").First(&first).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return db.Model(&first).Update("role", model.RoleSuperAdmin).Error
+}
 
 func Open(cfg config.Config) (*gorm.DB, error) {
 	var dialector gorm.Dialector
@@ -47,8 +69,11 @@ func Open(cfg config.Config) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("连接 %s 数据库失败: %w", cfg.Database.Driver, err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.Favorite{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Favorite{}, &model.OAuthAccount{}, &model.APIKey{}, &model.Setting{}); err != nil {
 		return nil, fmt.Errorf("数据库迁移失败: %w", err)
+	}
+	if err := ensureSuperAdmin(db); err != nil {
+		return nil, fmt.Errorf("初始化管理员失败: %w", err)
 	}
 
 	sqlDB, err := db.DB()

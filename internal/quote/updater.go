@@ -33,6 +33,13 @@ func NewUpdater(dataDir, baseURL string) *Updater {
 	}
 }
 
+// SetBaseURL updates the remote bundle root used by subsequent syncs.
+func (u *Updater) SetBaseURL(baseURL string) {
+	u.mu.Lock()
+	u.baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	u.mu.Unlock()
+}
+
 // Sync 比较远端版本并下载完整句子包，返回本地数据是否发生变化。
 func (u *Updater) Sync() (bool, error) {
 	return u.sync(false)

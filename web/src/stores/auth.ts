@@ -11,6 +11,8 @@ interface AuthState {
   hydrate: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
+  setup: (username: string, email: string, password: string) => Promise<void>;
+  acceptToken: (token: string) => Promise<User>;
   logout: () => void;
 }
 
@@ -56,6 +58,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const session = await api.register({ username, email, password });
       window.localStorage.setItem(api.TOKEN_STORAGE_KEY, session.token);
       set({ token: session.token, user: session.user });
+    } finally {
+      set({ busy: false });
+    }
+  },
+
+  setup: async (username, email, password) => {
+    set({ busy: true });
+    try {
+      const session = await api.setup({ username, email, password });
+      window.localStorage.setItem(api.TOKEN_STORAGE_KEY, session.token);
+      set({ token: session.token, user: session.user, hydrated: true });
+    } finally {
+      set({ busy: false });
+    }
+  },
+
+  acceptToken: async (token) => {
+    set({ busy: true });
+    try {
+      const user = await api.fetchMe(token);
+      window.localStorage.setItem(api.TOKEN_STORAGE_KEY, token);
+      set({ token, user, hydrated: true });
+      return user;
     } finally {
       set({ busy: false });
     }

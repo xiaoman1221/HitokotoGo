@@ -198,6 +198,7 @@ export function HomePage() {
         <nav className="nav">
           <a href="/stats"><span>统计</span></a>
           <a href="/docs"><span>文档</span></a>
+          {user?.role === "super_admin" && <a href="/admin"><span>后台</span></a>}
           <a href={user ? "/favorites" : "/login"}><span>{user ? user.username : "登录"}</span></a>
           <a href="https://github.com/xiaoman1221/HitokotoGo" target="_blank" rel="noopener noreferrer"><span>Code</span><span className="arrow">↗</span></a>
           <a href="https://www.yhdzz.cn/" target="_blank" rel="noopener noreferrer"><span>博客</span><span className="arrow">↗</span></a>

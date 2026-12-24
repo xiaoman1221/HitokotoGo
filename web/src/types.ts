@@ -14,6 +14,7 @@ export interface Sentence {
 }
 
 export interface RuntimeConfig {
+  site_name?: string;
   refresh_interval: number;
   background_refresh: boolean;
   background_api: string;
@@ -49,6 +50,7 @@ export interface User {
   id: number;
   username: string;
   email: string;
+  role: "user" | "super_admin" | string;
   created_at: string;
 }
 
@@ -62,6 +64,59 @@ export interface FavoriteItem {
   uuid: string;
   created_at: string;
   sentence: Sentence | null;
+}
+
+export interface SetupStatus {
+  setup_required: boolean;
+  site_name: string;
+}
+
+export interface OAuthProvider {
+  name: string;
+  display_name: string;
+  category?: string;
+}
+
+export interface OAuthProvidersResponse {
+  enabled: boolean;
+  providers: OAuthProvider[];
+}
+
+export interface APIKeyInfo {
+  has_key: boolean;
+  prefix?: string;
+  api_key?: string;
+  created_at?: string;
+}
+
+export interface SettingField {
+  key: string;
+  group: string;
+  group_label: string;
+  label: string;
+  description: string;
+  type: "string" | "textarea" | "secret" | "int" | "bool" | "duration" | string;
+  value: string;
+  default: string;
+  sensitive: boolean;
+  readonly: boolean;
+}
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  email: string;
+  role: string;
+  created_at: string;
+  favorite_count: number;
+  api_key_prefix?: string;
+  oauth_providers: string[];
+}
+
+export interface SyncResult {
+  changed: boolean;
+  total: number;
+  bundle_version: string;
 }
 
 export type DisplayMode = "initial" | "normal" | "missing";

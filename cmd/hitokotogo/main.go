@@ -18,6 +18,7 @@ import (
 	"HitokotoGo/internal/metrics"
 	"HitokotoGo/internal/quote"
 	"HitokotoGo/internal/repository"
+	"HitokotoGo/internal/settings"
 	webui "HitokotoGo/web"
 )
 
@@ -50,8 +51,13 @@ func run() error {
 		}
 	}()
 
+	settingsService := settings.New(cfg, repository.NewSettings(db))
+	if err := settingsService.Load(context.Background()); err != nil {
+		return err
+	}
+
 	quotes := quote.NewStore(cfg.DataDir)
-	updater := quote.NewUpdater(cfg.DataDir, cfg.SentencesURL)
+	updater := quote.NewUpdater(cfg.DataDir, settingsService.String("quotes.sentences_url"))
 	changed, syncErr := updater.Sync()
 	if syncErr != nil {
 		log.Printf("检查远端句子包失败，将尝试使用本地数据: %v", syncErr)
@@ -72,15 +78,16 @@ func run() error {
 
 	users := repository.NewUsers(db)
 	tokens := auth.NewTokens(cfg.JWT)
+	if ttl := settingsService.Duration("auth.jwt_ttl"); ttl > 0 {
+		tokens.SetTTL(ttl)
+	}
 	authService := auth.NewService(users, tokens)
 	collector := metrics.New()
-	api := httpapi.New(cfg, quotes, users, authService, tokens, collector, webui.Dist())
+	api := httpapi.New(cfg, quotes, users, authService, tokens, collector, webui.Dist(), settingsService, updater)
 
-	if cfg.AutoUpdate {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		go updateLoop(ctx, cfg.UpdateEvery, updater, quotes)
-	}
+	updateCtx, cancelUpdate := context.WithCancel(context.Background())
+	defer cancelUpdate()
+	go updateLoop(updateCtx, settingsService, updater, quotes)
 
 	server := &http.Server{
 		Addr:              cfg.Address(),
@@ -112,14 +119,24 @@ func run() error {
 	}
 }
 
-func updateLoop(ctx context.Context, interval time.Duration, updater *quote.Updater, store *quote.Store) {
-	ticker := time.NewTicker(interval)
+func updateLoop(ctx context.Context, settingsService *settings.Service, updater *quote.Updater, store *quote.Store) {
+	lastCheck := time.Now()
+	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			if !settingsService.Bool("quotes.auto_update") {
+				lastCheck = now
+				continue
+			}
+			interval := settingsService.Duration("quotes.update_interval")
+			if interval <= 0 || now.Sub(lastCheck) < interval {
+				continue
+			}
+			lastCheck = now
 			changed, err := updater.Sync()
 			if err != nil {
 				log.Printf("自动更新句子包失败: %v", err)

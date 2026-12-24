@@ -27,6 +27,20 @@ type Config struct {
 	RefreshMillis     int
 	BackgroundRefresh bool
 	BackgroundAPI     string
+	SiteName          string
+	SiteURL           string
+	AllowRegistration bool
+	APIKeyRequired    bool
+	OAuth             OAuth
+}
+
+type OAuth struct {
+	Enabled     bool
+	BaseURL     string
+	AppID       string
+	AppKey      string
+	Providers   string
+	RedirectURI string
 }
 
 type Database struct {
@@ -50,10 +64,28 @@ func Load() (Config, error) {
 		DataDir:       value("DATA_DIR", "data"),
 		SentencesURL:  strings.TrimRight(value("SENTENCES_URL", "https://sentences-bundle.hitokoto.cn"), "/"),
 		BackgroundAPI: value("BACKGROUND_API", "https://t.alcy.cc/pc"),
+		SiteName:      value("SITE_NAME", "HitokotoGo"),
+		SiteURL:       strings.TrimRight(value("SITE_URL", ""), "/"),
+		OAuth: OAuth{
+			BaseURL:     strings.TrimRight(firstValue("OAUTH_BASE_URL", "OAUTHGO_BASE_URL", "https://o.1v.fit"), "/"),
+			AppID:       value("OAUTH_APPID", ""),
+			AppKey:      os.Getenv("OAUTH_APPKEY"),
+			Providers:   value("OAUTH_PROVIDERS", ""),
+			RedirectURI: value("OAUTH_REDIRECT_URI", ""),
+		},
 	}
 
 	var err error
 	if cfg.AutoUpdate, err = boolValue("AUTO_UPDATE", true); err != nil {
+		return Config{}, err
+	}
+	if cfg.AllowRegistration, err = boolValue("ALLOW_REGISTRATION", true); err != nil {
+		return Config{}, err
+	}
+	if cfg.APIKeyRequired, err = boolValue("API_KEY_REQUIRED", false); err != nil {
+		return Config{}, err
+	}
+	if cfg.OAuth.Enabled, err = boolValue("OAUTH_ENABLED", true); err != nil {
 		return Config{}, err
 	}
 	if cfg.UpdateEvery, err = durationValue("UPDATE_INTERVAL", time.Hour); err != nil {
@@ -118,6 +150,15 @@ func value(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func firstValue(keys ...string) string {
+	for i := 0; i < len(keys)-1; i++ {
+		if v := os.Getenv(keys[i]); v != "" {
+			return v
+		}
+	}
+	return keys[len(keys)-1]
 }
 
 func boolValue(key string, fallback bool) (bool, error) {

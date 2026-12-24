@@ -27,7 +27,18 @@ func (s *Server) quote(c *gin.Context) {
 		officialFailure(c, http.StatusBadRequest, "`max_length` 不能小于 `min_length`！")
 		return
 	}
-	sentence, ok := s.quotes.SelectRandom(query["c"], minLength, maxLength)
+	favoriteUUIDs, keyOK := s.resolveQuoteKey(c, s.settings.Bool("api.require_key"))
+	if !keyOK {
+		return
+	}
+	var sentence quote.Sentence
+	var ok bool
+	if len(favoriteUUIDs) > 0 {
+		sentence, ok = s.quotes.SelectFrom(favoriteUUIDs, query["c"], minLength, maxLength)
+	}
+	if !ok {
+		sentence, ok = s.quotes.SelectRandom(query["c"], minLength, maxLength)
+	}
 	if !ok {
 		officialFailure(c, http.StatusBadRequest, "很抱歉，没有分类有句子符合长度区间。")
 		return

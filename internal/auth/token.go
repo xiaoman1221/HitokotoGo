@@ -3,6 +3,7 @@ package auth
 import (
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"HitokotoGo/internal/config"
@@ -16,6 +17,7 @@ type Claims struct {
 }
 
 type Tokens struct {
+	mu     sync.RWMutex
 	secret []byte
 	issuer string
 	ttl    time.Duration
@@ -26,9 +28,22 @@ func NewTokens(cfg config.JWT) *Tokens {
 	return &Tokens{secret: cfg.Secret, issuer: cfg.Issuer, ttl: cfg.TTL, now: time.Now}
 }
 
+// SetTTL updates the lifetime used for newly issued tokens.
+func (t *Tokens) SetTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		return
+	}
+	t.mu.Lock()
+	t.ttl = ttl
+	t.mu.Unlock()
+}
+
 func (t *Tokens) Issue(userID uint) (string, time.Time, error) {
 	now := t.now().UTC()
-	expires := now.Add(t.ttl)
+	t.mu.RLock()
+	ttl := t.ttl
+	t.mu.RUnlock()
+	expires := now.Add(ttl)
 	claims := Claims{
 		UserID: userID,
 		RegisteredClaims: jwt.RegisteredClaims{

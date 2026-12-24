@@ -1,12 +1,14 @@
 openapi: 3.0.3
 info:
   title: HitokotoGo API
-  version: 2.1.0
+  version: 2.2.0
   description: |
     现代一言服务 API。
 
     公开接口支持随机句子、分类与长度筛选、纯文本 / JS / JSONP、GBK 输出、统计指标；
-    用户接口使用 JWT（Bearer Token）认证，提供账户信息与云端句子收藏。
+    携带个人 API Key 时优先从该用户收藏中筛选句子，未命中时回退随机选择。
+    用户接口使用 JWT（Bearer Token）认证，提供账户信息与云端句子收藏；
+    第三方登录基于 OauthGo，超级管理员可通过后台接口管理全部系统设置。
   contact:
     name: HitokotoGo
     url: https://github.com/xiaoman1221/HitokotoGo
@@ -17,9 +19,13 @@ tags:
   - name: Quotes
     description: 公开句子接口
   - name: Account
-    description: 注册、登录与当前用户
+    description: 初始化、注册、登录、第三方登录与当前用户
+  - name: API Keys
+    description: 个人 API Key 管理
   - name: Favorites
     description: 需要 JWT 的个人收藏
+  - name: Admin
+    description: 需要超级管理员权限的后台管理接口
   - name: System
     description: 运行统计与客户端配置
 paths:
@@ -27,7 +33,11 @@ paths:
     get:
       tags: [Quotes]
       summary: 随机获取一句
-      description: 官方一言兼容入口，与 `/api/v1/quote` 行为一致。
+      description: |
+        官方一言兼容入口，与 `/api/v1/quote` 行为一致。
+        可通过 `key`（或 `api_key`）查询参数、`X-API-Key` 请求头或 `Authorization: Bearer <key>` 提供个人 API Key：
+        有效密钥会优先返回该用户收藏中符合分类与长度条件的句子，无匹配时回退随机选择；
+        提供无效密钥将返回 401。后台开启 `api.require_key` 后必须提供有效密钥。
       parameters:
         - $ref: '#/components/parameters/Categories'
         - $ref: '#/components/parameters/MinLength'
@@ -36,13 +46,16 @@ paths:
         - $ref: '#/components/parameters/Callback'
         - $ref: '#/components/parameters/Select'
         - $ref: '#/components/parameters/Charset'
+        - $ref: '#/components/parameters/ApiKey'
       responses:
         '200': { $ref: '#/components/responses/QuoteSuccess' }
         '400': { $ref: '#/components/responses/OfficialError' }
+        '401': { $ref: '#/components/responses/OfficialError' }
   /api/v1/quote:
     get:
       tags: [Quotes]
       summary: 随机获取一句
+      description: 与 `/v2` 行为一致，同样支持个人 API Key 提升收藏句子优先级。
       parameters:
         - $ref: '#/components/parameters/Categories'
         - $ref: '#/components/parameters/MinLength'
@@ -51,9 +64,11 @@ paths:
         - $ref: '#/components/parameters/Callback'
         - $ref: '#/components/parameters/Select'
         - $ref: '#/components/parameters/Charset'
+        - $ref: '#/components/parameters/ApiKey'
       responses:
         '200': { $ref: '#/components/responses/QuoteSuccess' }
         '400': { $ref: '#/components/responses/OfficialError' }
+        '401': { $ref: '#/components/responses/OfficialError' }
   /api/v1/categories:
     get:
       tags: [Quotes]
@@ -89,10 +104,21 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/Sentence' }
         '404': { $ref: '#/components/responses/Error' }
-  /api/v1/auth/register:
+  /api/v1/setup/status:
+    get:
+      tags: [Account]
+      summary: 获取系统初始化状态
+      responses:
+        '200':
+          description: 是否仍需创建第一个超级管理员
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetupStatus' }
+  /api/v1/setup:
     post:
       tags: [Account]
-      summary: 注册账户并签发 JWT
+      summary: 创建首个超级管理员账户
+      description: 仅当系统中还没有任何用户时可用，创建账户的角色为 `super_admin` 并直接签发 JWT；已有用户时返回 409。
       requestBody:
         required: true
         content:
@@ -101,6 +127,21 @@ paths:
       responses:
         '201': { $ref: '#/components/responses/SessionSuccess' }
         '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/register:
+    post:
+      tags: [Account]
+      summary: 注册账户并签发 JWT
+      description: 系统尚未初始化时返回 409（`setup_required`）；后台关闭开放注册后返回 403。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/SessionSuccess' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /api/v1/auth/login:
     post:
@@ -115,6 +156,59 @@ paths:
         '200': { $ref: '#/components/responses/SessionSuccess' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/oauth/providers:
+    get:
+      tags: [Account]
+      summary: 获取可用的第三方登录渠道
+      description: 后台配置了渠道列表时直接返回配置；否则从 OauthGo 获取并缓存，失败时回退常见渠道列表。
+      responses:
+        '200':
+          description: 第三方登录是否启用及渠道列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  providers:
+                    type: array
+                    items: { $ref: '#/components/schemas/OAuthProvider' }
+  /api/v1/auth/oauth/start/{provider}:
+    get:
+      tags: [Account]
+      summary: 发起 OauthGo 第三方登录
+      description: 向 OauthGo `connect.php?act=login` 请求授权地址，写入签名 state Cookie 后 302 跳转；失败时跳回 `/login?oauth_error=...`。
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string, example: qq }
+        - in: query
+          name: next
+          schema: { type: string, example: /favorites }
+          description: 登录成功后跳转的站内路径
+      responses:
+        '302':
+          description: 跳转到 OauthGo 授权页或带错误信息的登录页
+  /api/v1/auth/oauth/callback:
+    get:
+      tags: [Account]
+      summary: OauthGo 第三方登录回调
+      description: 校验 state Cookie，调用 OauthGo `connect.php?act=callback` 换取第三方用户信息，绑定或创建本地账户后跳转 `/oauth/callback#token=<JWT>&next=<path>`。
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string }
+        - in: query
+          name: code
+          required: true
+          schema: { type: string }
+        - in: query
+          name: sign
+          schema: { type: string }
+      responses:
+        '302':
+          description: 跳转到前端回调页、初始化页或带错误信息的登录页
   /api/v1/auth/me:
     get:
       tags: [Account]
@@ -131,6 +225,149 @@ paths:
                 properties:
                   user: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/api-key:
+    get:
+      tags: [API Keys]
+      security:
+        - bearerAuth: []
+      summary: 获取个人 API Key 状态
+      responses:
+        '200':
+          description: 是否已创建密钥及脱敏前缀（不返回完整密钥）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/APIKeyInfo' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [API Keys]
+      security:
+        - bearerAuth: []
+      summary: 生成或重新生成个人 API Key
+      description: 每位用户仅保留一个有效密钥；重新生成会立即替换旧密钥。完整密钥仅在本响应中返回一次。
+      responses:
+        '201':
+          description: 新生成的完整密钥
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/APIKeyInfo' }
+        '401': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [API Keys]
+      security:
+        - bearerAuth: []
+      summary: 撤销个人 API Key
+      responses:
+        '204': { description: 已撤销 }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/settings:
+    get:
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      summary: 获取全部系统设置
+      description: 包含可编辑设置项与只读系统信息，仅超级管理员可访问。
+      responses:
+        '200':
+          description: 按分组排序的设置项列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      settings:
+                        type: array
+                        items: { $ref: '#/components/schemas/SettingField' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      summary: 更新系统设置
+      description: 校验并持久化设置项，可运行时生效的项目会立即应用（如 JWT 有效期、首页配置、API Key 要求、OAuth 配置）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: object
+                  additionalProperties:
+                    oneOf:
+                      - { type: string }
+                      - { type: boolean }
+                      - { type: number }
+                  example:
+                    site.name: My Hitokoto
+                    oauth.enabled: true
+                    auth.jwt_ttl: 24h
+      responses:
+        '200':
+          description: 更新后的全部设置
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      settings:
+                        type: array
+                        items: { $ref: '#/components/schemas/SettingField' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      summary: 获取用户列表
+      responses:
+        '200':
+          description: 所有用户及其收藏、API Key 与第三方绑定概况
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminUser' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/quotes/sync:
+    post:
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      summary: 立即同步句子包
+      description: 按当前句子包源地址下载更新并重新加载内存索引。同步失败返回 502；服务未启用更新器返回 503。
+      responses:
+        '200':
+          description: 同步结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SyncResult' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
   /api/v1/favorites:
     get:
       tags: [Favorites]
@@ -270,6 +507,11 @@ components:
       name: charset
       description: 响应字符集；无法使用 GBK 表示时回退 UTF-8
       schema: { type: string, enum: [utf-8, gbk], default: utf-8 }
+    ApiKey:
+      in: query
+      name: key
+      description: 个人 API Key（也支持 `api_key` 查询参数、`X-API-Key` 请求头或 `Authorization: Bearer <key>`）。有效密钥优先返回该用户收藏中符合筛选条件的句子。
+      schema: { type: string }
   responses:
     QuoteSuccess:
       description: 随机句子或编码后的文本
@@ -355,7 +597,64 @@ components:
         id: { type: integer }
         username: { type: string }
         email: { type: string, format: email }
+        role:
+          type: string
+          enum: [user, super_admin]
         created_at: { type: string, format: date-time }
+    SetupStatus:
+      type: object
+      properties:
+        setup_required: { type: boolean, description: 系统中还没有任何用户时为 true }
+        site_name: { type: string }
+    OAuthProvider:
+      type: object
+      properties:
+        name: { type: string, example: qq }
+        display_name: { type: string, example: QQ }
+        category: { type: string, example: social }
+    APIKeyInfo:
+      type: object
+      properties:
+        has_key: { type: boolean }
+        prefix: { type: string, example: hkg_AbCdEfG }
+        api_key:
+          type: string
+          description: 仅生成接口的响应包含完整密钥（`hkg_` 前缀）
+        created_at: { type: string, format: date-time }
+    SettingField:
+      type: object
+      properties:
+        key: { type: string, example: site.name }
+        group: { type: string, example: site }
+        group_label: { type: string, example: 站点与账户 }
+        label: { type: string }
+        description: { type: string }
+        type:
+          type: string
+          enum: [string, textarea, secret, int, bool, duration]
+        value: { type: string }
+        default: { type: string }
+        sensitive: { type: boolean }
+        readonly: { type: boolean }
+    AdminUser:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [user, super_admin] }
+        created_at: { type: string, format: date-time }
+        favorite_count: { type: integer }
+        api_key_prefix: { type: string }
+        oauth_providers:
+          type: array
+          items: { type: string }
+    SyncResult:
+      type: object
+      properties:
+        changed: { type: boolean }
+        total: { type: integer }
+        bundle_version: { type: string }
     Session:
       type: object
       properties:
@@ -409,6 +708,7 @@ components:
     RuntimeConfig:
       type: object
       properties:
+        site_name: { type: string }
         refresh_interval: { type: integer, description: 毫秒 }
         background_refresh: { type: boolean }
         background_api: { type: string, format: uri }
