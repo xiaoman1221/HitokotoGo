@@ -2,6 +2,7 @@ import type {
   APIKeyInfo,
   AdminUser,
   FavoriteItem,
+  OAuthAccount,
   OAuthProvidersResponse,
   Session,
   SettingField,
@@ -71,6 +72,20 @@ export async function fetchMe(token: string): Promise<User> {
 
 export async function fetchOAuthProviders(): Promise<OAuthProvidersResponse> {
   return request<OAuthProvidersResponse>("/api/v1/auth/oauth/providers");
+}
+
+export async function fetchOAuthAccounts(token: string): Promise<OAuthAccount[]> {
+  const response = await request<{ data: OAuthAccount[] }>("/api/v1/auth/oauth/accounts", {}, token);
+  return response.data;
+}
+
+export async function unbindOAuthAccount(token: string, provider: string): Promise<void> {
+  await request(`/api/v1/auth/oauth/accounts/${encodeURIComponent(provider)}`, { method: "DELETE" }, token);
+}
+
+export async function startOAuthBinding(token: string, provider: string): Promise<string> {
+  const response = await request<{ url: string }>(`/api/v1/auth/oauth/bind/${encodeURIComponent(provider)}`, { method: "POST" }, token);
+  return response.url;
 }
 
 export async function fetchFavorites(token: string): Promise<FavoriteItem[]> {

@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"HitokotoGo/internal/auth"
+	"HitokotoGo/internal/model"
 	"HitokotoGo/internal/oauthgo"
+	"HitokotoGo/internal/repository"
 
 	"github.com/gin-gonic/gin"
 )
@@ -35,6 +37,8 @@ type oauthStatePayload struct {
 	State    string `json:"s"`
 	Provider string `json:"p"`
 	Next     string `json:"n"`
+	Mode     string `json:"m,omitempty"`
+	UserID   uint   `json:"u,omitempty"`
 	Expires  int64  `json:"e"`
 }
 
@@ -81,6 +85,18 @@ func (s *Server) oauthProviders(c *gin.Context) {
 }
 
 func (s *Server) oauthStart(c *gin.Context) {
+	s.oauthStartMode(c, "login", 0)
+}
+
+func (s *Server) oauthBindStart(c *gin.Context) {
+	s.oauthStartRequest(c, "bind", currentUserID(c), true)
+}
+
+func (s *Server) oauthStartMode(c *gin.Context, mode string, userID uint) {
+	s.oauthStartRequest(c, mode, userID, false)
+}
+
+func (s *Server) oauthStartRequest(c *gin.Context, mode string, userID uint, returnURL bool) {
 	provider := strings.ToLower(strings.TrimSpace(c.Param("provider")))
 	if !oauthProviderPattern.MatchString(provider) {
 		s.redirectOAuthError(c, "不支持的第三方登录渠道")
@@ -93,7 +109,7 @@ func (s *Server) oauthStart(c *gin.Context) {
 	}
 	redirectURI := s.oauthRedirectURI(c)
 	next := safeLocalNext(c.Query("next"))
-	stateCookie, err := s.createOAuthState(provider, next)
+	stateCookie, err := s.createOAuthStateFor(provider, next, mode, userID)
 	if err != nil {
 		s.redirectOAuthError(c, "创建登录请求失败，请稍后重试")
 		return
@@ -113,6 +129,10 @@ func (s *Server) oauthStart(c *gin.Context) {
 		MaxAge: int(oauthStateTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: requestScheme(c) == "https",
 	})
+	if returnURL {
+		c.JSON(http.StatusOK, gin.H{"url": response.URL})
+		return
+	}
 	c.Redirect(http.StatusFound, response.URL)
 }
 
@@ -164,10 +184,32 @@ func (s *Server) oauthCallback(c *gin.Context) {
 		// across provider aliases configured by the administrator.
 		provider = resolved
 	}
-	session, err := s.auth.LoginOAuth(c.Request.Context(), auth.OAuthIdentity{
-		Provider: provider, SocialUID: userInfo.SocialUID,
-		Nickname: userInfo.Nickname, Avatar: userInfo.FaceImg,
-	})
+	identity := auth.OAuthIdentity{Provider: provider, SocialUID: userInfo.SocialUID, Nickname: userInfo.Nickname, Avatar: userInfo.FaceImg}
+	if pending.Mode == "bind" {
+		if pending.UserID == 0 {
+			s.redirectOAuthError(c, "绑定请求无效，请重试")
+			return
+		}
+		if err := s.users.BindOAuthAccount(c.Request.Context(), &model.OAuthAccount{
+			UserID: pending.UserID, Provider: provider, SocialUID: strings.TrimSpace(userInfo.SocialUID),
+			Nickname: userInfo.Nickname, Avatar: userInfo.FaceImg,
+		}); err != nil {
+			if repository.IsConflict(err) {
+				s.redirectOAuthError(c, "该平台已绑定账号，或此第三方账号已被其他用户绑定")
+			} else {
+				s.redirectOAuthError(c, "绑定失败，请稍后重试")
+			}
+			return
+		}
+		target := pending.Next
+		separator := "?"
+		if strings.Contains(target, "?") {
+			separator = "&"
+		}
+		c.Redirect(http.StatusFound, target+separator+"oauth_success="+url.QueryEscape("第三方账号绑定成功"))
+		return
+	}
+	session, err := s.auth.LoginOAuth(c.Request.Context(), identity)
 	if err != nil {
 		if errors.Is(err, auth.ErrSetupRequired) {
 			c.Redirect(http.StatusFound, "/setup")
@@ -178,6 +220,35 @@ func (s *Server) oauthCallback(c *gin.Context) {
 	}
 	fragment := "#token=" + url.QueryEscape(session.Token) + "&next=" + url.QueryEscape(pending.Next)
 	c.Redirect(http.StatusFound, "/oauth/callback"+fragment)
+}
+
+func (s *Server) oauthAccounts(c *gin.Context) {
+	accounts, err := s.users.OAuthAccountsByUserID(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		abortError(c, http.StatusInternalServerError, "internal_error", "读取第三方绑定失败")
+		return
+	}
+	if accounts == nil {
+		accounts = []model.OAuthAccount{}
+	}
+	c.JSON(http.StatusOK, gin.H{"data": accounts})
+}
+
+func (s *Server) oauthUnbind(c *gin.Context) {
+	provider := strings.ToLower(strings.TrimSpace(c.Param("provider")))
+	if !oauthProviderPattern.MatchString(provider) {
+		abortError(c, http.StatusBadRequest, "invalid_provider", "第三方平台无效")
+		return
+	}
+	if err := s.users.DeleteOAuthAccount(c.Request.Context(), currentUserID(c), provider); err != nil {
+		if errors.Is(err, repository.ErrLastLoginMethod) {
+			abortError(c, http.StatusConflict, "last_login_method", "请先绑定其他平台，再解绑此账号")
+			return
+		}
+		abortError(c, http.StatusInternalServerError, "internal_error", "解绑第三方账号失败")
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (s *Server) redirectOAuthError(c *gin.Context, message string) {
@@ -222,12 +293,16 @@ func requestScheme(c *gin.Context) string {
 }
 
 func (s *Server) createOAuthState(provider, next string) (string, error) {
+	return s.createOAuthStateFor(provider, next, "login", 0)
+}
+
+func (s *Server) createOAuthStateFor(provider, next, mode string, userID uint) (string, error) {
 	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
 		return "", err
 	}
 	payload, err := json.Marshal(oauthStatePayload{
-		State: hex.EncodeToString(random), Provider: provider, Next: next,
+		State: hex.EncodeToString(random), Provider: provider, Next: next, Mode: mode, UserID: userID,
 		Expires: time.Now().Add(oauthStateTTL).Unix(),
 	})
 	if err != nil {

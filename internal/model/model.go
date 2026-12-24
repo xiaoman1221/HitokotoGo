@@ -27,8 +27,8 @@ type Favorite struct {
 
 type OAuthAccount struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
-	UserID    uint      `gorm:"not null;index" json:"user_id"`
-	Provider  string    `gorm:"size:32;not null;uniqueIndex:idx_oauth_identity" json:"provider"`
+	UserID    uint      `gorm:"not null;uniqueIndex:idx_user_oauth_provider;index" json:"user_id"`
+	Provider  string    `gorm:"size:32;not null;uniqueIndex:idx_oauth_identity;uniqueIndex:idx_user_oauth_provider" json:"provider"`
 	SocialUID string    `gorm:"size:191;not null;uniqueIndex:idx_oauth_identity" json:"social_uid"`
 	UnionID   string    `gorm:"size:191" json:"union_id"`
 	Nickname  string    `gorm:"size:191" json:"nickname"`

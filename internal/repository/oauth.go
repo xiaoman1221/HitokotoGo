@@ -23,6 +23,34 @@ func (r *Users) CreateOAuthAccount(ctx context.Context, account *model.OAuthAcco
 	return r.db.WithContext(ctx).Create(account).Error
 }
 
+func (r *Users) OAuthAccountsByUserID(ctx context.Context, userID uint) ([]model.OAuthAccount, error) {
+	var accounts []model.OAuthAccount
+	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Order("provider ASC").Find(&accounts).Error
+	return accounts, err
+}
+
+func (r *Users) DeleteOAuthAccount(ctx context.Context, userID uint, provider string) error {
+	db := r.db.WithContext(ctx)
+	return db.Transaction(func(tx *gorm.DB) error {
+		var user model.User
+		if err := tx.First(&user, userID).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&model.OAuthAccount{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+			return err
+		}
+		if user.PasswordHash == "" && count <= 1 {
+			return ErrLastLoginMethod
+		}
+		return tx.Where("user_id = ? AND provider = ?", userID, provider).Delete(&model.OAuthAccount{}).Error
+	})
+}
+
+func (r *Users) BindOAuthAccount(ctx context.Context, account *model.OAuthAccount) error {
+	return r.db.WithContext(ctx).Create(account).Error
+}
+
 func (r *Users) UpdateOAuthAccountProfile(ctx context.Context, id uint, unionID, nickname, avatar string) error {
 	updates := map[string]any{}
 	if unionID != "" {

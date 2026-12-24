@@ -10,6 +10,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+var ErrLastLoginMethod = errors.New("cannot remove the last login method")
+
 type Users struct{ db *gorm.DB }
 
 func NewUsers(db *gorm.DB) *Users { return &Users{db: db} }

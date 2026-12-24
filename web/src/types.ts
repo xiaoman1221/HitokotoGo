@@ -77,6 +77,11 @@ export interface OAuthProvider {
   category?: string;
 }
 
+export interface OAuthAccount {
+  provider: string;
+  nickname: string;
+}
+
 export interface OAuthProvidersResponse {
   enabled: boolean;
   providers: OAuthProvider[];

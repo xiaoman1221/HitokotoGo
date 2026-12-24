@@ -76,6 +76,9 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/auth/oauth/providers", s.oauthProviders)
 	api.GET("/auth/oauth/callback", s.oauthCallback)
 	api.GET("/auth/oauth/start/:provider", s.oauthStart)
+	api.POST("/auth/oauth/bind/:provider", requireJWT(s.tokens), s.oauthBindStart)
+	api.GET("/auth/oauth/accounts", requireJWT(s.tokens), s.oauthAccounts)
+	api.DELETE("/auth/oauth/accounts/:provider", requireJWT(s.tokens), s.oauthUnbind)
 
 	protected := api.Group("")
 	protected.Use(requireJWT(s.tokens))

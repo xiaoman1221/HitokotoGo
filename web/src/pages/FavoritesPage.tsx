@@ -4,6 +4,7 @@ import * as api from "../lib/api";
 import { useAuthStore } from "../stores/auth";
 import { useFavoritesStore } from "../stores/favorites";
 import type { APIKeyInfo } from "../types";
+import type { OAuthAccount, OAuthProvider } from "../types";
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -127,6 +128,62 @@ curl -H "X-API-Key: YOUR_API_KEY" "https://your-site/v2"
   );
 }
 
+function OAuthAccountsPanel({ token }: { token: string }) {
+  const [accounts, setAccounts] = useState<OAuthAccount[]>([]);
+  const [providers, setProviders] = useState<OAuthProvider[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(() => new URLSearchParams(window.location.search).get("oauth_success"));
+  const [loading, setLoading] = useState(true);
+  const [binding, setBinding] = useState<string | null>(null);
+
+  async function refresh() {
+    const [linked, available] = await Promise.all([api.fetchOAuthAccounts(token), api.fetchOAuthProviders()]);
+    setAccounts(linked);
+    setProviders(available.enabled ? available.providers : []);
+  }
+  useEffect(() => {
+    let active = true;
+    void Promise.all([api.fetchOAuthAccounts(token), api.fetchOAuthProviders()])
+      .then(([linked, available]) => { if (active) { setAccounts(linked); setProviders(available.enabled ? available.providers : []); } })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "读取第三方账号失败"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token]);
+
+  async function unbind(provider: string) {
+    if (!window.confirm("确定解绑这个第三方账号吗？")) return;
+    setError(null);
+    try { await api.unbindOAuthAccount(token, provider); await refresh(); setMessage("第三方账号已解绑"); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "解绑失败"); }
+  }
+
+  async function bind(provider: string) {
+    setError(null);
+    setBinding(provider);
+    try {
+      const url = await api.startOAuthBinding(token, provider);
+      window.location.assign(url);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "启动第三方绑定失败");
+      setBinding(null);
+    }
+  }
+
+  return <section className="account-panel">
+    <p className="kicker mono">Account&nbsp;//&nbsp;第三方账号</p>
+    <h2 className="section-title">账号绑定</h2>
+    <p className="account-subtitle">每个平台只能绑定一个账号。绑定后可用该账号登录；解绑后仍可使用邮箱和密码登录。</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {message && <p className="form-notice" role="status">{message}</p>}
+    {loading ? <p className="loading">正在读取绑定信息…</p> : providers.length === 0 ? <p className="loading">第三方登录暂不可用。</p> : <div className="oauth-buttons">
+      {providers.map((provider) => {
+        const account = accounts.find((item) => item.provider === provider.name);
+        return <div className="api-key-status" key={provider.name}><div><strong>{provider.display_name}</strong><p className="favorite-source">{account ? `已绑定${account.nickname ? `：${account.nickname}` : ""}` : "尚未绑定"}</p></div>{account ? <button className="btn" type="button" onClick={() => void unbind(provider.name)}>解绑</button> : <button className="btn" type="button" disabled={binding !== null} onClick={() => void bind(provider.name)}>{binding === provider.name ? "正在跳转…" : "绑定"}</button>}</div>;
+      })}
+    </div>}
+  </section>;
+}
+
 export function FavoritesPage() {
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.token);
@@ -188,6 +245,7 @@ export function FavoritesPage() {
         </header>
         <div className="account-stack">
           <APIKeyPanel token={token} />
+          <OAuthAccountsPanel token={token} />
           <section className="account-panel">
             <p className="kicker mono">Favorites&nbsp;//&nbsp;收藏列表</p>
             <h2 className="section-title">已收藏的句子</h2>
